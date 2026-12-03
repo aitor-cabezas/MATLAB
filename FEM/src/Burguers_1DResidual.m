@@ -2,6 +2,7 @@ function [F,J] = Burguers_1DResidual(u,CalcJ,model)
 
 mesh        = model.mesh;
 fes         = model.fes;
+p           = fes.p;
 QuadRule    = fes.QuadRule;
 
 %Matrix (nElems,  nQp) with the solution at each element and
@@ -25,29 +26,36 @@ dphim        = fes.dNCompute(QuadRule.xi);
 %Matrix (nElems,  p+1) that accounts for the integral (-1,1)  
 % wm*( 1/2*uh^2(xi_m)-eps/Jk*duhdxi(xi_m))*dphi_idxi(xi_m) 
 % at each element and natural coordinate:
-IntDomm      = ((ones(mesh.nElems,1) * QuadRule.w') .* 1/2*uh.^2 ...
+IntDomm      = ((ones(mesh.nElems,1) * QuadRule.w') .* 1/2.*uh.^2 ...
                 - model.eps * wJ_qp .* duh) * dphim;
 
 % IntDom vector (1,nDOF) - Global
-IntDomv                     = zeros(fes.nDof,1);
-IntDomv(fes.ElemsDof(:))    = IntDomm(:);
+IntDomv      = accumarray(fes.ElemsDof(:), IntDomm(:), [fes.nDof,1]);
 
 % Boundary term f_R*phi_i(xR)-f_L*phi_i(xL).
-uh_R            = uh(nElems,:)*phim(:,p+1); % xR position in 1D belongs to the 
-                                    % last element and local position p+1
-duh_R           = duh(nElems,:)*phim(:,p+1);
-h_R             = mesh.x_faces(mesh.nElems) - mesh.x_faces(mesh.nElems-1); 
-f_R             = 1/2*model.u_R^2 - model.eps*duh_R + model.C*model.eps*(uh_R-u_R)/h_R;
-x_R             = FesElemsDof(mesh.nElems,p+1);
+uh_R            = EvalSolution(u,fes,[mesh.nElems],1); % xR 
+                                                     % position in 1D 
+                                                     % belongs to the 
+                                                     % last element and 
+                                                     % xi=1
+duh_R           = dEvalSolution(u,fes,[mesh.nElems],1)/mesh.J(end);
+h_R             = mesh.x_faces(end) - mesh.x_faces(end-1); 
+f_R             = 1/2*model.u_R^2 - model.eps*duh_R + ...
+                  model.C*model.eps*(uh_R-model.u_R)/h_R;
+x_R             = fes.ElemsDof(end,end);
 IntDomv(x_R)    = IntDomv(x_R) + f_R;
 
-uh_L            = uh(1,:)*phim(:,1); % xL position in 1D belongs to the 
-                             % first element and local position 1
-duh_L           = duh(1,:)*phim(:,1);
+uh_L            = EvalSolution(u,fes,[1],-1);          % xL 
+                                                     % position in 1D 
+                                                     % belongs to the 
+                                                     % first element and
+                                                     % xi=-1
+duh_L           = dEvalSolution(u,fes,[1],-1)/mesh.J(1);
 h_L             = mesh.x_faces(2) - mesh.x_faces(1); 
-f_L             = 1/2*model.u_L^2 - model.eps*duh_L + model.C*model.eps*(u_L-uh_L)/h_L;
-x_L             = FesElemsDof(1,1);
-IntDomv(x_L)    = IntDomv(x_L) - f_R;
+f_L             = 1/2*model.u_L^2 - model.eps*duh_L + ...
+                  model.C*model.eps*(model.u_L-uh_L)/h_L;
+x_L             = fes.ElemsDof(1,1);
+IntDomv(x_L)    = IntDomv(x_L) - f_L;
 
 
 
@@ -59,6 +67,43 @@ F       = IntDomv;
 
 if CalcJ
 
+    rows        = zeros(mesh.nElems, p+1, p+1);
+    cols        = zeros(mesh.nElems, p+1, p+1);
+    vals        = zeros(mesh.nElems, p+1, p+1);
+
+    phi_R       = fes.NCompute(1);
+    dphi_R      = fes.dNCompute(1);
+
+    phi_L       = fes.NCompute(-1);
+    dphi_L      = fes.dNCompute(-1);
+    
+    % Auxiliar matrix for the computation of the Jacobian (nElems,nQp)
+    wuh         = ones(mesh.nElems,1) * QuadRule.w' .* uh;
+
+    for ii=1:p+1
+        for jj=1:p+1
+        rows(:,ii,jj)   = fes.ElemsDof(:,ii);
+        cols(:,ii,jj)   = fes.ElemsDof(:,jj);
+        % Domain contribution
+        vals(:,ii,jj)   = -(wuh*(phim(:,jj).*dphim(:,ii))...
+                          - model.eps*wJ_qp*(dphim(:,jj).*dphim(:,ii)));
+        % Right boundary contribution
+        vals(end,ii,jj) = vals(end,ii,jj) + ... 
+                          phi_R(ii)*(- model.eps/mesh.J(end)*dphi_R(jj)...
+                          + model.C*model.eps/h_R*phi_R(jj));
+        % Left boundary contribution
+        vals(1,ii,jj)   = vals(1,ii,jj) + ... 
+            phi_L(ii)*(model.eps/mesh.J(1)*dphi_L(jj)...
+            + model.C*model.eps/h_L*phi_L(jj));
+                                       
+        end
+    end
+
+    %Assemble matrix:
+    J       = sparse(rows(:), cols(:), vals(:), fes.nDof, fes.nDof);
+
+else 
+    J  =    NaN;
 
 end
 

@@ -10,7 +10,7 @@ dphim        = fes.dNCompute(xi);
 %local degree of freedom:
 ElemsDof    = fes.ElemsDof(elems, :);
 u_ElemsDof  = usol(ElemsDof);
-if length(elems)==1 
+if length(elems)==1 && isrow(ElemsDof)
     u_ElemsDof  = u_ElemsDof.'; %Correct Matlab's behavior in case nElems=1
 end
 
