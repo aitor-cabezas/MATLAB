@@ -14,6 +14,10 @@ xmesh       = linspace(xLeft, xRight, nElems+1);
 mesh        = Mesh_Cartesian_Create(xmesh);
 fes         = FES_PX_Create(mesh, p);
 
+%Create low-order fes for preconditioning
+
+fes_LOR     = FES_P1_Create(mesh,fes);
+
 %----------------------------------------------------------------------
 %DATA:
 
@@ -37,6 +41,7 @@ t1          = tic();
 spy(J0)
 [L,U,P,Q]     = lu(J0);
 % [L,U]           = ilu0(J0);
+
 % Preconditioned residual
 function g=gfun(x)
     [f,~]           = Burguers_1DResidual(x,false,model);
@@ -49,6 +54,7 @@ end
 if flag<0
     warning('The method did not converge')
 end
+CheckJacobian(uv,@Burguers_1DResidual,model)
 
 t2          = toc(t1);
 

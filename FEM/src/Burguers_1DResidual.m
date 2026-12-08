@@ -11,10 +11,11 @@ uh          = EvalSolution(u,fes,1:mesh.nElems,QuadRule.xi);
 
 %Matrix (nElems,  nQp) with the derivatives of the solution at each element
 % and natural coordinate:
-duh         = dEvalSolution(u,fes,1:mesh.nElems,QuadRule.xi);
+duh         = dxEvalSolution(u,mesh,fes,1:mesh.nElems,QuadRule.xi);
 
-% Auxiliary matrix of dimensions (nElems,nQp) (1/Jk)*w
-wJ_qp       = (1./mesh.J) * QuadRule.w';
+% Auxiliary matrices of dimensions (nElems,nQp)
+w_qp       = ones(mesh.nElems,1) * QuadRule.w';
+wJ_qp      = 1./mesh.J*QuadRule.w';
 
 %Load shape functions in reference element at quadrature nodes:
 %Matrix is of size (nQp, p+1):
@@ -27,7 +28,7 @@ dphim        = fes.dNCompute(QuadRule.xi);
 % wm*( 1/2*uh^2(xi_m)-eps/Jk*duhdxi(xi_m))*dphi_idxi(xi_m) 
 % at each element and natural coordinate:
 IntDomm      = ((ones(mesh.nElems,1) * QuadRule.w') .* 1/2.*uh.^2 ...
-                - model.eps * wJ_qp .* duh) * dphim;
+                - model.eps * w_qp .* duh) * dphim;
 
 % IntDom vector (1,nDOF) - Global
 IntDomv      = accumarray(fes.ElemsDof(:), IntDomm(:), [fes.nDof,1]);
@@ -38,19 +39,19 @@ uh_R            = EvalSolution(u,fes,[mesh.nElems],1); % xR
                                                      % belongs to the 
                                                      % last element and 
                                                      % xi=1
-duh_R           = dEvalSolution(u,fes,[mesh.nElems],1)/mesh.J(end);
+duh_R           = dxEvalSolution(u,mesh,fes,[mesh.nElems],1);
 h_R             = mesh.x_faces(end) - mesh.x_faces(end-1); 
 f_R             = 1/2*model.u_R^2 - model.eps*duh_R + ...
                   model.C*model.eps*(uh_R-model.u_R)/h_R;
 x_R             = fes.ElemsDof(end,end);
 IntDomv(x_R)    = IntDomv(x_R) + f_R;
 
-uh_L            = EvalSolution(u,fes,[1],-1);          % xL 
+uh_L            = EvalSolution(u,fes,[1],-1);        % xL 
                                                      % position in 1D 
                                                      % belongs to the 
                                                      % first element and
                                                      % xi=-1
-duh_L           = dEvalSolution(u,fes,[1],-1)/mesh.J(1);
+duh_L           = dxEvalSolution(u,mesh,fes,[1],-1);
 h_L             = mesh.x_faces(2) - mesh.x_faces(1); 
 f_L             = 1/2*model.u_L^2 - model.eps*duh_L + ...
                   model.C*model.eps*(model.u_L-uh_L)/h_L;
@@ -85,8 +86,8 @@ if CalcJ
         rows(:,ii,jj)   = fes.ElemsDof(:,ii);
         cols(:,ii,jj)   = fes.ElemsDof(:,jj);
         % Domain contribution
-        vals(:,ii,jj)   = -(wuh*(phim(:,jj).*dphim(:,ii))...
-                          - model.eps*wJ_qp*(dphim(:,jj).*dphim(:,ii)));
+        vals(:,ii,jj)   = wuh*(phim(:,jj).*dphim(:,ii))...
+                          - model.eps*wJ_qp*(dphim(:,jj).*dphim(:,ii));
         % Right boundary contribution
         vals(end,ii,jj) = vals(end,ii,jj) + ... 
                           phi_R(ii)*(- model.eps/mesh.J(end)*dphi_R(jj)...
