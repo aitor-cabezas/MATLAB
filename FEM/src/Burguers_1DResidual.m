@@ -5,6 +5,7 @@ fes         = model.fes;
 p           = fes.p;
 QuadRule    = fes.QuadRule;
 
+
 %Matrix (nElems,  nQp) with the solution at each element and
 %natural coordinate:
 uh          = EvalSolution(u,fes,1:mesh.nElems,QuadRule.xi);
@@ -28,7 +29,7 @@ dphim        = fes.dNCompute(QuadRule.xi);
 % wm*( 1/2*uh^2(xi_m)-eps/Jk*duhdxi(xi_m))*dphi_idxi(xi_m) 
 % at each element and natural coordinate:
 IntDomm      = ((ones(mesh.nElems,1) * QuadRule.w') .* 1/2.*uh.^2 ...
-                - model.eps * w_qp .* duh) * dphim;
+                - model.epsu(uh) .* w_qp .* duh) * dphim;
 
 % IntDom vector (1,nDOF) - Global
 IntDomv      = accumarray(fes.ElemsDof(:), IntDomm(:), [fes.nDof,1]);
@@ -41,8 +42,8 @@ uh_R            = EvalSolution(u,fes,[mesh.nElems],1); % xR
                                                      % xi=1
 duh_R           = dxEvalSolution(u,mesh,fes,[mesh.nElems],1);
 h_R             = mesh.x_faces(end) - mesh.x_faces(end-1); 
-f_R             = 1/2*model.u_R^2 - model.eps*duh_R + ...
-                  model.C*model.eps*(uh_R-model.u_R)/h_R;
+f_R             = 1/2*model.u_R^2 - model.epsu(uh_R)*duh_R + ...
+                  model.C*model.epsu(uh_R)*(uh_R-model.u_R)/h_R;
 x_R             = fes.ElemsDof(end,end);
 IntDomv(x_R)    = IntDomv(x_R) + f_R;
 
@@ -53,8 +54,8 @@ uh_L            = EvalSolution(u,fes,[1],-1);        % xL
                                                      % xi=-1
 duh_L           = dxEvalSolution(u,mesh,fes,[1],-1);
 h_L             = mesh.x_faces(2) - mesh.x_faces(1); 
-f_L             = 1/2*model.u_L^2 - model.eps*duh_L + ...
-                  model.C*model.eps*(model.u_L-uh_L)/h_L;
+f_L             = 1/2*model.u_L^2 - model.epsu(uh_L)*duh_L + ...
+                  model.C*model.epsu(uh_L)*(model.u_L-uh_L)/h_L;
 x_L             = fes.ElemsDof(1,1);
 IntDomv(x_L)    = IntDomv(x_L) - f_L;
 
@@ -79,23 +80,28 @@ if CalcJ
     dphi_L      = fes.dNCompute(-1);
     
     % Auxiliar matrix for the computation of the Jacobian (nElems,nQp)
-    wuh         = ones(mesh.nElems,1) * QuadRule.w' .* uh;
+    wdfdu         = ones(mesh.nElems,1) * QuadRule.w' .* (uh - ...
+                  model.depsdu(uh).*duh);
 
     for ii=1:p+1
         for jj=1:p+1
         rows(:,ii,jj)   = fes.ElemsDof(:,ii);
         cols(:,ii,jj)   = fes.ElemsDof(:,jj);
         % Domain contribution
-        vals(:,ii,jj)   = wuh*(phim(:,jj).*dphim(:,ii))...
-                          - model.eps*wJ_qp*(dphim(:,jj).*dphim(:,ii));
+        vals(:,ii,jj)   = wdfdu*(phim(:,jj).*dphim(:,ii))...
+                          - model.epsu(uh).*wJ_qp*(dphim(:,jj).*dphim(:,ii));
         % Right boundary contribution
         vals(end,ii,jj) = vals(end,ii,jj) + ... 
-                          phi_R(ii)*(- model.eps/mesh.J(end)*dphi_R(jj)...
-                          + model.C*model.eps/h_R*phi_R(jj));
+                          phi_R(ii)*(- model.depsdu(uh_R)*phi_R(jj)*duh_R...
+                          - model.epsu(uh_R)/mesh.J(end)*dphi_R(jj)...
+                          + model.C*model.epsu(uh_R)/h_R*phi_R(jj)...
+                          + model.C*model.depsdu(uh_R)/h_R*phi_R(jj)*(uh_R - model.u_R));
         % Left boundary contribution
         vals(1,ii,jj)   = vals(1,ii,jj) + ... 
-            phi_L(ii)*(model.eps/mesh.J(1)*dphi_L(jj)...
-            + model.C*model.eps/h_L*phi_L(jj));
+                        phi_L(ii)*(model.epsu(uh_L)/mesh.J(1)*dphi_L(jj)...
+                        + model.depsdu(uh_L)*phi_L(jj)*duh_L...
+                        + model.C*model.epsu(uh_L)/h_L*phi_L(jj)...
+                        - model.C*model.depsdu(uh_L)/h_L*phi_L(jj)*(model.u_L - uh_L));
                                        
         end
     end

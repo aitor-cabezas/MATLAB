@@ -1,4 +1,4 @@
-function Burguers_1D(nElems, p, eps, C, PlotRes)
+function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes)
 
 %Domain limits:
 xLeft       = -1.0;
@@ -14,22 +14,29 @@ xmesh       = linspace(xLeft, xRight, nElems+1);
 mesh        = Mesh_Cartesian_Create(xmesh);
 fes         = FES_PX_Create(mesh, p);
 
-%Create low-order fes for preconditioning
+%Create LOR mesh and finite element space:
+LOR_mesh        = Mesh_Cartesian_Create(fes.NodesCoords);
+LOR_fes         = FES_PX_Create(LOR_mesh, 1);
 
-fes_LOR     = FES_P1_Create(mesh,fes);
 
 %----------------------------------------------------------------------
 %DATA:
+u_L             = 1.0;
+u_R             = 0.0;
 
-u_L         = 1.0;
-u_R         = 0.0;
-model.eps   = eps;
-model.C     = C;
-model.mesh  = mesh;
-model.fes   = fes;
+% Nonlinear diffusion % eps(u)= eps*(1+alpha*u^2)
+model.epsu      = @(u) eps*(1+alpha*u.^2);
+model.depsdu    = @(u) 2*eps*alpha*u;
+model.eps       = eps;
+model.alpha     = alpha;
+model.C         = C;
+model.mesh      = mesh;
+model.fes       = fes;
+
 % Boundary Conditions
 model.u_L   = u_L;
 model.u_R   = u_R;
+
 % Initial guess
 u0          = ones(fes.nDof,1);
 
@@ -37,10 +44,23 @@ u0          = ones(fes.nDof,1);
 
 t1          = tic();
 
-[~,J0]        = Burguers_1DResidual(u0,true,model);
-spy(J0)
-[L,U,P,Q]     = lu(J0);
-% [L,U]           = ilu0(J0);
+if LOR_Precond
+    model.mesh = LOR_mesh;
+    model.fes  = LOR_fes;
+    [~,J0]     = Burguers_1DResidual(u0,true,model);
+    % spy(J0)
+    [L,U,P,Q]  = lu(J0);
+    model.mesh = mesh;
+    model.fes  = fes;
+else
+    [~,J0]     = Burguers_1DResidual(u0,true,model);
+    % spy(J0)
+    [L,U,P,Q]  = lu(J0);
+    % [L,U]           = ilu0(J0);
+end
+
+display(toc(t1))
+t11         = tic();
 
 % Preconditioned residual
 function g=gfun(x)
@@ -50,13 +70,16 @@ end
 
 
 [uv, nIters, flag]   = Anderson1(@gfun, u0, 1e-6, 100, 20);
+disp(nIters)
 
 if flag<0
     warning('The method did not converge')
 end
-CheckJacobian(uv,@Burguers_1DResidual,model)
 
 t2          = toc(t1);
+display(toc(t11))
+
+CheckJacobian(uv,@Burguers_1DResidual,model)
 
 %----------------------------------------------------------------------
 %PLOT RESULTS:
