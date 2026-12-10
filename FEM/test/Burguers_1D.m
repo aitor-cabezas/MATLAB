@@ -1,14 +1,21 @@
-function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes)
+function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes, fact_type)
 
 %Domain limits:
-xLeft       = -1.0;
-xRight      = 1.0;
+% xLeft       = -1.0;
+% xRight      = 1.0;
 
 %----------------------------------------------------------------------
 %GENERATE MESH:
 
 %Create nodes:
-xmesh       = linspace(xLeft, xRight, nElems+1);
+% xmesh       = linspace(xLeft, xRight, nElems+1); % Uniform mesh
+xmesh       = zeros(nElems+1,1);                   % Non-uniform mesh
+N           = length(xmesh);
+for i=0:N-1
+    
+    xmesh(i+1)    = sin(pi*i/(2*(N-1)));
+
+end
 
 %Create mesh and finite element space:
 mesh        = Mesh_Cartesian_Create(xmesh);
@@ -49,14 +56,57 @@ if LOR_Precond
     model.fes  = LOR_fes;
     [~,J0]     = Burguers_1DResidual(u0,true,model);
     % spy(J0)
-    [L,U,P,Q]  = lu(J0);
+    switch fact_type
+        case 'LU_total'
+
+        [L,U,P,Q] = lu(J0);
+    
+        case 'ILU0'
+        a       = 2:p; % Local indices withing each block
+        b       = 0:p:(nElems-1)*p; % Offsets applied to each block
+        M       = a' + b; % Matrix for the nodes indices withing each block
+        IntIndv = reshape(M,1,[]); % Internal node index vector 
+                                   % concatenating elements
+        ExtIndv = 1:p:nElems*p+1;  % Indices for the nodes that splits
+                                   % elements
+        pp      = [IntIndv,ExtIndv]; %Permutation vector
+        Jpp     = J0(pp,pp);         %Permutated Jacobian matrix 
+        setup.type ='nofill';
+        [L,U] = ilu(Jpp,setup);
+
+        otherwise
+
+        error('Incorrect factorization name.');
+
+    end
     model.mesh = mesh;
     model.fes  = fes;
 else
     [~,J0]     = Burguers_1DResidual(u0,true,model);
     % spy(J0)
-    [L,U,P,Q]  = lu(J0);
-    % [L,U]           = ilu0(J0);
+    switch fact_type
+        case 'LU_total'
+
+        [L,U,P,Q] = lu(J0);
+    
+        case 'ILU0'
+        a       = 2:p; % Local indices withing each block
+        b       = 0:p:(nElems-1)*p; % Offsets applied to each block
+        M       = a' + b; % Matrix for the nodes indices withing each block
+        IntIndv = reshape(M,1,[]); % Internal node index vector 
+                                   % concatenating elements
+        ExtIndv = 1:p:nElems*p+1;  % Indices for the nodes that splits
+                                   % elements
+        pp      = [IntIndv,ExtIndv]; %Permutation vector
+        Jpp     = J0(pp,pp);         %Permutated Jacobian matrix               
+        setup.type ='nofill';
+        [L,U] = ilu(Jpp,setup);
+
+        otherwise
+
+        error('Incorrect factorization name.');
+
+    end
 end
 
 display(toc(t1))
@@ -65,7 +115,13 @@ t11         = tic();
 % Preconditioned residual
 function g=gfun(x)
     [f,~]           = Burguers_1DResidual(x,false,model);
-    g               = Q*(U\(L\(P*f)));
+    switch fact_type
+        case 'LU_total'
+        g               = Q*(U\(L\(P*f)));
+        case'ILU0'
+        g               = zeros(size(f));
+        g(pp)           = U\(L\f(pp));
+    end
 end
 
 
@@ -79,7 +135,7 @@ end
 t2          = toc(t1);
 display(toc(t11))
 
-CheckJacobian(uv,@Burguers_1DResidual,model)
+% CheckJacobian(uv,@Burguers_1DResidual,model)
 
 %----------------------------------------------------------------------
 %PLOT RESULTS:
