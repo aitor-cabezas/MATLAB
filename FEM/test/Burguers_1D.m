@@ -1,21 +1,22 @@
-function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes, fact_type)
+function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes,...
+                          fact_type)
 
 %Domain limits:
-% xLeft       = -1.0;
-% xRight      = 1.0;
+xLeft       = -1.0;
+xRight      = 1.0;
 
 %----------------------------------------------------------------------
 %GENERATE MESH:
 
 %Create nodes:
-% xmesh       = linspace(xLeft, xRight, nElems+1); % Uniform mesh
-xmesh       = zeros(nElems+1,1);                   % Non-uniform mesh
-N           = length(xmesh);
-for i=0:N-1
-    
-    xmesh(i+1)    = sin(pi*i/(2*(N-1)));
-
-end
+xmesh       = linspace(xLeft, xRight, nElems+1); % Uniform mesh
+% xmesh       = zeros(nElems+1,1);                   % Non-uniform mesh
+% N           = length(xmesh);
+% for i=0:N-1
+% 
+%     xmesh(i+1)    = sin(pi*i/(2*(N-1)));
+% 
+% end
 
 %Create mesh and finite element space:
 mesh        = Mesh_Cartesian_Create(xmesh);
@@ -48,31 +49,38 @@ model.u_R   = u_R;
 u0          = ones(fes.nDof,1);
 
 % Solution of the nonlinear equation
-
-t1          = tic();
-
 if LOR_Precond
     model.mesh = LOR_mesh;
     model.fes  = LOR_fes;
+    tJ         = tic();
     [~,J0]     = Burguers_1DResidual(u0,true,model);
+    tCalcJ     = toc(tJ);
+    fprintf('Time for the Jacobian computation: %f s\n',tCalcJ)
+
     % spy(J0)
     switch fact_type
         case 'LU_total'
-
+        tfact     = tic();
         [L,U,P,Q] = lu(J0);
-    
+        tLU_total = toc(tfact);
+        fprintf('Time for the LU_total computation: %f s\n',tLU_total)
         case 'ILU0'
-        a       = 2:p; % Local indices withing each block
-        b       = 0:p:(nElems-1)*p; % Offsets applied to each block
-        M       = a' + b; % Matrix for the nodes indices withing each block
-        IntIndv = reshape(M,1,[]); % Internal node index vector 
-                                   % concatenating elements
-        ExtIndv = 1:p:nElems*p+1;  % Indices for the nodes that splits
-                                   % elements
-        pp      = [IntIndv,ExtIndv]; %Permutation vector
-        Jpp     = J0(pp,pp);         %Permutated Jacobian matrix 
+        tfact      = tic();
+        % a          = 2:p; % Local indices withing each block
+        % b          = 0:p:(nElems-1)*p; % Offsets applied to each block
+        % M          = a' + b; % Matrix for the nodes indices 
+        %                      % withing each block
+        % IntIndv    = reshape(M,1,[]); % Internal node index vector 
+        %                               % concatenating elements
+        % ExtIndv    = 1:p:nElems*p+1;  % Indices for the nodes that splits
+        %                            % elements
+        % pp         = [IntIndv,ExtIndv]; %Permutation vector
+        % Jpp        = J0(pp,pp);         %Permutated Jacobian matrix 
         setup.type ='nofill';
-        [L,U] = ilu(Jpp,setup);
+        [L,U]      = ilu(J0,setup);
+        tILU0      = toc(tfact);
+        pp         = 1:nElems*p+1;
+        fprintf('Time for the ILU0 computation: %f s\n',tILU0)
 
         otherwise
 
@@ -82,25 +90,33 @@ if LOR_Precond
     model.mesh = mesh;
     model.fes  = fes;
 else
+    tJ         = tic();
     [~,J0]     = Burguers_1DResidual(u0,true,model);
+    tCalcJ     = toc(tJ);
+    fprintf('Time for the Jacobian computation: %f s\n',tCalcJ)
     % spy(J0)
     switch fact_type
         case 'LU_total'
-
+        tfact     = tic();
         [L,U,P,Q] = lu(J0);
-    
+        tLU_total = toc(tfact);
+        fprintf('Time for the LU_total computation: %f s\n',tLU_total)
         case 'ILU0'
-        a       = 2:p; % Local indices withing each block
-        b       = 0:p:(nElems-1)*p; % Offsets applied to each block
-        M       = a' + b; % Matrix for the nodes indices withing each block
-        IntIndv = reshape(M,1,[]); % Internal node index vector 
+        tfact      = tic();
+        a          = 2:p; % Local indices withing each block
+        b          = 0:p:(nElems-1)*p; % Offsets applied to each block
+        M          = a' + b; % Matrix for the nodes indices withing 
+                             % each block
+        IntIndv    = reshape(M,1,[]); % Internal node index vector 
                                    % concatenating elements
-        ExtIndv = 1:p:nElems*p+1;  % Indices for the nodes that splits
+        ExtIndv    = 1:p:nElems*p+1;  % Indices for the nodes that splits
                                    % elements
-        pp      = [IntIndv,ExtIndv]; %Permutation vector
-        Jpp     = J0(pp,pp);         %Permutated Jacobian matrix               
+        pp         = [IntIndv,ExtIndv]; %Permutation vector
+        Jpp        = J0(pp,pp);         %Permutated Jacobian matrix               
         setup.type ='nofill';
-        [L,U] = ilu(Jpp,setup);
+        [L,U]      = ilu(Jpp,setup);
+        tILU0      = toc(tfact);
+        fprintf('Time for the ILU0 computation: %f s\n',tILU0)
 
         otherwise
 
@@ -108,9 +124,6 @@ else
 
     end
 end
-
-display(toc(t1))
-t11         = tic();
 
 % Preconditioned residual
 function g=gfun(x)
@@ -124,16 +137,16 @@ function g=gfun(x)
     end
 end
 
-
+tSolve  = tic();
 [uv, nIters, flag]   = Anderson1(@gfun, u0, 1e-6, 100, 20);
-disp(nIters)
+tNLS    = toc(tSolve);
+fprintf('Time for the NLS: %f s\n',tNLS)
+fprintf('Number of iterations: %d \n',nIters)
 
 if flag<0
     warning('The method did not converge')
 end
 
-t2          = toc(t1);
-display(toc(t11))
 
 % CheckJacobian(uv,@Burguers_1DResidual,model)
 

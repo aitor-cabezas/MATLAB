@@ -1,4 +1,5 @@
-function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes, fact_type)
+function t2 = Burguers_1D(nElems, p, eps, alpha, C,LOR_Precond, PlotRes,...
+                          fact_type)
 
 %Domain limits:
 % xLeft       = -1.0;
@@ -54,13 +55,18 @@ t1          = tic();
 if LOR_Precond
     model.mesh = LOR_mesh;
     model.fes  = LOR_fes;
+    tJ         = tic();
     [~,J0]     = Burguers_1DResidual(u0,true,model);
+    tCalcJ     = toc(tJ);
+    fprintf('Time for the Jacobian computation: %f s\n',tCalcJ)
+
     % spy(J0)
     switch fact_type
         case 'LU_total'
-
+        tfact     = tic();
         [L,U,P,Q] = lu(J0);
-    
+        tLU_total = toc(tfact);
+        fprintf('Time for the LU_total computation: %f s\n',tLU_total)
         case 'ILU0'
         a       = 2:p; % Local indices withing each block
         b       = 0:p:(nElems-1)*p; % Offsets applied to each block
@@ -72,7 +78,10 @@ if LOR_Precond
         pp      = [IntIndv,ExtIndv]; %Permutation vector
         Jpp     = J0(pp,pp);         %Permutated Jacobian matrix 
         setup.type ='nofill';
-        [L,U] = ilu(Jpp,setup);
+        tfact     = tic();
+        [L,U]      = ilu(Jpp,setup);
+        tILU0      = toc(tfact);
+        fprintf('Time for the LU_total computation: %f s\n',tLU_total)
 
         otherwise
 
@@ -82,13 +91,17 @@ if LOR_Precond
     model.mesh = mesh;
     model.fes  = fes;
 else
+    tJ         = tic();
     [~,J0]     = Burguers_1DResidual(u0,true,model);
+    tCalcJ     = toc(tJ);
+    fprintf('Time for the Jacobian computation: %f s\n',tCalcJ)
     % spy(J0)
     switch fact_type
         case 'LU_total'
-
+        tfact     = tic();
         [L,U,P,Q] = lu(J0);
-    
+        tLU_total = toc(tfact);
+        fprintf('Time for the LU_total computation: %f s\n',tLU_total)
         case 'ILU0'
         a       = 2:p; % Local indices withing each block
         b       = 0:p:(nElems-1)*p; % Offsets applied to each block
@@ -141,8 +154,7 @@ display(toc(t11))
 %PLOT RESULTS:
 
 %Define plot nodes and evaluate solution:
-% xiplot      = linspace(-1.0, 1.0, 10*p); %plot nodes in [-1,1]
-xiplot      = linspace(0.0, 1.0, 10*p); %plot nodes in [-1,1]
+xiplot      = linspace(-1.0, 1.0, 10*p); %plot nodes in [-1,1]
 xplot       = PhysicalCoordinates(mesh, xiplot); %plot nodes in the mesh
 uplot       = EvalSolution(uv, fes, 1:mesh.nElems, xiplot); %solution at the plot nodes
 
