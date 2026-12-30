@@ -1,4 +1,4 @@
-function fes = FES_PX_Create(mesh, p)
+function fes = FES_PX_Create(mesh, p, nodes_type)
     
     %Set type:
     fes.type        = 'PX';
@@ -17,10 +17,20 @@ function fes = FES_PX_Create(mesh, p)
         ElemsDof(iElem, :)  = (iElem-1)*p+1:(iElem-1)*p+p+1; % Connectivity matrix
     end
     fes.ElemsDof    = ElemsDof;
-    
-    %Chebyshev nodes:
-    fes.xi          = xi_Chebyshev(p);
-    fes.NodesCoords = ChebyMesh(fes.mesh.x_faces, p);
+
+    switch nodes_type
+        case 'CL'
+            %Chebyshev nodes:
+            fes.xi          = xi_Chebyshev(p);
+            fes.NodesCoords = ChebyMesh(fes.mesh.x_faces, p);
+        case 'GLL'
+            %Gauss-Lobatto-Legendre nodes:
+            fes.xi          = xi_GLL(p);
+            fes.NodesCoords = GLLMesh(fes.mesh.x_faces, p);
+        otherwise
+            error('Not available type of nodes.');
+
+    end
     
     %Quadrature rule:
     fes.QuadRule    = GaussLegendre(2*p+1);
